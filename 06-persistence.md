@@ -53,6 +53,32 @@
 **异地副本**：备份与原数据在同一存储上只防误删，不防存储故障，
 需要每天同步到对象存储并保留 30 天。
 
+### 异地副本（S3 兼容存储）
+
+备份和原数据在同一块盘上只能防误删，防不了存储故障。每天同步一份到对象存储。
+
+以 rclone + S3 兼容存储（R2 / OSS / MinIO）为例：
+
+```ini
+[remote]
+type = s3
+provider = Cloudflare
+access_key_id = <key>
+secret_access_key = <secret>
+endpoint = https://<account>.r2.cloudflarestorage.com
+acl = private
+```
+
+每日打包后：
+
+```sh
+rclone sync backups remote:bucket/backups --max-age 30d
+```
+
+- 只上传 30 天内的文件，远端自动清理
+- 未配置时自动跳过，不影响本地备份
+- 成本：每天约 1 MB，免费额度足够
+
 ## 快速重建：一条命令
 
 重建后要「马上能用」，持久区必须包含三样东西：**配置、二进制、应用本身**。
