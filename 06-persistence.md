@@ -19,11 +19,40 @@
 数据库 → /var/lib/（快），并定期 sync 回 projects/（持久）
 ```
 
+## 部署目录约定（按机器类型）
+
+脚本里的目录都有默认值，**默认值是按沙箱设计的**，所以在一台普通 VPS 上直接跑，
+基础组件会全部落在 `/opt`。这不是错，但不利于备份和迁移。
+
+| 组件 | 变量 | 沙箱默认 | VPS 建议 |
+|---|---|---|---|
+| 运维工作台 | `OPS_DIR` | `/opt/opsbox` | `/srv/apps/opsbox` |
+| 本地路由 | `ROUTER_DIR` | `/opt/cf-router` | `/srv/apps/cf-router` |
+| 代理单实例 | `PROXY_DIR` | `/opt/proxy` | `/srv/apps/proxy` |
+| 代理多实例 | 硬编码 | `/opt/<tool>` | 需改脚本（见下） |
+| 业务应用 A | `APP_A_DIR` | `projects/app-a` | `/srv/apps/app-a` |
+| 业务应用 B | `APP_B_DIR` | `projects/app-b` | `/srv/apps/app-b` |
+| memory-guard 状态 | `MG_STATE_DIR` | `/var/lib/memory-guard` | 同左（本地盘） |
+
+用法：
+
+```sh
+. deploy/layout.example.sh vps      # 全部落到 /srv/apps
+. deploy/layout.example.sh sandbox  # 恢复沙箱默认（projects + /opt）
+```
+
+规则：
+
+- **一台机器只用一种布局**，不要一半 `/opt` 一半 `/srv`
+- `/srv` 必须在持久盘上（`df -h /srv` 确认）
+- 多实例代理的路径如果写死（如 `/opt/<tool>`），要迁到 `/srv` 需要同时改
+  启动脚本、定时任务表、以及各实例配置里的数据库路径
+
 ## 应用放哪：三层模型
 
 | 层 | 位置 | 放什么 | 丢了会怎样 |
 |---|---|---|---|
-| **资产层** | `projects/<app>/`（持久工作区） | 源码、配置模板、账号数据、数据库备份 | 要重新 clone / 重新配置 |
+| **资产层** | `projects/<app>/` | 源码、配置模板、账号数据、数据库备份 | 要重新 clone / 重新配置 |
 | **运行层** | `/opt/<app>/` | 二进制、venv、构建产物、pid | 可重建（脚本重新解压/下载） |
 | **数据层** | `/var/lib/<app>/` | 运行期 SQLite、上传缓存 | 从资产层的备份恢复 |
 
@@ -37,17 +66,17 @@
 
 这不是随便选的，有三个原因：
 
-1. **网络盘上跑不起来/太慢**：venv、二进制、`node_modules` 放在网络盘上，
-   启动和查询都慢一个数量级
+1. **NFS 上跑不起来/太慢**：venv、二进制、node_modules 放在网络盘上，
+   启动和查询都慢一个数量级（同类问题：SQLite 在 NFS 上慢 280 倍）
 2. **容器重建会清空**：`/opt` 被清掉反而是一种保护 —— 运行副本永远来自
    「重新解压/下载」，不会出现半新半旧的二进制
 3. **FHS 惯例**：`/opt` 就是给第三方附加软件用的
 
 代价是：`/opt` 里的东西**默认当作可丢弃**。所以有两条硬规矩：
 
-- **配置不能只放 `/opt`**：`.env`、`config.json` 这类必须在持久区留一份，
-  或者写清「怎么重新生成」
-- **唯一数据库不能放 `/opt`**：用 `/var/lib/<app>/`，并定期同步回持久区
+- **配置不能只放 `/opt`**：`.env`、`config.json` 这类必须在 `projects/` 留一份，
+  或者写清「怎么重新生成」（如 `install.sh` 会重新生成 `.env`）
+- **唯一数据库不能放 `/opt`**：用 `/var/lib/<app>/`，并定期同步回 `projects/`
 
 ## 例外：普通 VPS（`/opt` 本身是持久的）
 
@@ -86,12 +115,12 @@
 | 数据 | 位置 | 备份方式 |
 |---|---|---|
 | 业务数据库 | `/var/lib/<app>/app.db` | 停止时 sync 回持久区 |
-| 上传/素材 | `projects/*/backend/data/` | 已在 NAS |
-| WorkBuddy 账号 | `projects/workbuddy2api-hub/accounts/` | 已在 NAS |
-| fxproxy 配置 | `projects/fxproxy/config.json`（600） | 已在 NAS，升级时不要 `--purge` |
-| 邮箱凭据 | `projects/mailweb/config/mailbox.enc.json` | 加密，需 `MAILWEB_TOKEN` |
-| wk 账户库 | `projects/wk-switch/data/` | SQLite，定期复制 |
-| ProxyGate 实例库 | `/opt/pg/inst-*/data/proxygate.db` | 可重建（节点缓存），不必备份 |
+| 上传/素材 | `projects/*/backend/data/` | 已在持久区 |
+| 账号数据 | `projects/<app>/accounts/` | 已在持久区 |
+| 应用配置 | `projects/<app>/config.json`（600） | 已在持久区，升级不要 `--purge` |
+| 加密凭据 | `projects/<app>/config/*.enc.json` | 加密，需对应 Token |
+| 账户库 | `projects/<app>/data/` | SQLite，定期复制 |
+| 实例缓存 | `/opt/<tool>/inst-*/data/*.db` | 可重建（节点缓存），不必备份 |
 
 ## 验收
 
