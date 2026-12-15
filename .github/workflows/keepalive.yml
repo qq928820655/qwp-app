@@ -25,18 +25,14 @@ jobs:
           - name: changzhangp
             host: us-dal02.altare.global
             port: "25153"
-            sub_url: ${{ secrets.SUB_URL }}
-            token: ${{ secrets.ALTARE_TOKEN_CHANGZHANGP }}
           - name: pengcw
             host: sg-sgp07.altare.global
             port: "30146"
-            sub_url: ${{ secrets.SUB_URL_PENGCW }}
-            token: ${{ secrets.ALTARE_TOKEN_PENGCW }}
     steps:
       - name: Probe
         id: probe
         env:
-          SUB_URL: ${{ matrix.sub_url }}
+          SUB_URL: ${{ matrix.name == 'changzhangp' && secrets.SUB_URL || secrets.SUB_URL_PENGCW }}
           HOST: ${{ matrix.host }}
           PORT: ${{ matrix.port }}
         run: |
@@ -58,9 +54,9 @@ jobs:
       - name: Wake if down
         if: steps.probe.outputs.healthy != 'true'
         env:
-          TOKEN: ${{ matrix.token }}
+          TOKEN: ${{ matrix.name == 'changzhangp' && secrets.ALTARE_TOKEN_CHANGZHANGP || secrets.ALTARE_TOKEN_PENGCW }}
           NAME: ${{ matrix.name }}
-          SUB_URL: ${{ matrix.sub_url }}
+          SUB_URL: ${{ matrix.name == 'changzhangp' && secrets.SUB_URL || secrets.SUB_URL_PENGCW }}
           HOST: ${{ matrix.host }}
           PORT: ${{ matrix.port }}
         run: |
