@@ -8,16 +8,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Probe variants
+      - name: Inspect servers via altr
         env:
           T1: ${{ secrets.ALTARE_TOKEN_CHANGZHANGP }}
+          T2: ${{ secrets.ALTARE_TOKEN_PENGCW }}
         run: |
           UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
-          URL="https://console.altare.gg/api/tenants/cfb4f08a-a4b1-4b89-b1e7-459b7ecee568/servers"
-          echo "1 plain:"; curl -s -o /dev/null -w "%{http_code}\n" -H "Authorization: Bearer $T1" "$URL"
-          echo "2 UA:"; curl -s -o /dev/null -w "%{http_code}\n" -A "$UA" -H "Authorization: Bearer $T1" "$URL"
-          echo "3 UA+json:"; curl -s -o /dev/null -w "%{http_code}\n" -A "$UA" -H "Accept: application/json" -H "Referer: https://console.altare.gg/" -H "Origin: https://console.altare.gg" -H "Authorization: Bearer $T1" "$URL"
-          echo "4 self UA:"; curl -s -o /dev/null -w "%{http_code}\n" -A "$UA" -H "Authorization: Bearer $T1" "https://console.altare.gg/api/api-tokens/self"
-          echo "5 binary UA:"; curl -s -o /tmp/a -w "%{http_code} %{size_download}\n" -A "$UA" -H "Referer: https://docs.altare.gg/cli" "https://altare.gg/downloads/altr/0.8.1/altr-linux-amd64"
-          echo "6 binary plain:"; curl -s -o /tmp/b -w "%{http_code} %{size_download}\n" "https://altare.gg/downloads/altr/0.8.1/altr-linux-amd64"
-          echo "7 retry servers x3:"; for i in 1 2 3; do curl -s -o /dev/null -w "%{http_code} " -H "Authorization: Bearer $T1" "$URL"; sleep 1; done; echo
+          curl -fsSL -A "$UA" -o /tmp/altr https://altare.gg/downloads/altr/0.8.1/altr-linux-amd64
+          chmod +x /tmp/altr
+          /tmp/altr --version
+          echo "== T1 servers =="
+          ALTARE_TOKEN="$T1" /tmp/altr servers || true
+          echo "== T1 info changzhangp =="
+          ALTARE_TOKEN="$T1" /tmp/altr server info changzhangp || true
+          echo "== T2 servers =="
+          ALTARE_TOKEN="$T2" /tmp/altr servers || true
+          echo "== T2 info pengcw =="
+          ALTARE_TOKEN="$T2" /tmp/altr server info pengcw || true
