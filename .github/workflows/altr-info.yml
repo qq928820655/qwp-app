@@ -8,19 +8,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Probe Altare from runner
+      - name: List servers
         env:
           T1: ${{ secrets.ALTARE_TOKEN_CHANGZHANGP }}
           T2: ${{ secrets.ALTARE_TOKEN_PENGCW }}
         run: |
-          echo "== install.sh =="
-          curl -s -o /dev/null -w "%{http_code}\n" https://altare.gg/install.sh || true
-          for pair in "T1:$T1" "T2:$T2"; do
-            name=${pair%%:*}; tok=${pair#*:}
-            echo "== $name self =="
-            curl -s -w "\nHTTP %{http_code}\n" -H "Authorization: Bearer $tok" https://console.altare.gg/api/api-tokens/self | head -c 500
-            echo
-            echo "== $name servers =="
-            curl -s -w "\nHTTP %{http_code}\n" -H "Authorization: Bearer $tok" https://console.altare.gg/api/tenants/none/servers | head -c 200
-            echo
-          done
+          echo "== T1 servers =="
+          curl -s -H "Authorization: Bearer $T1" "https://console.altare.gg/api/tenants/cfb4f08a-a4b1-4b89-b1e7-459b7ecee568/servers" | head -c 3000
+          echo
+          echo "== T2 servers =="
+          curl -s -H "Authorization: Bearer $T2" "https://console.altare.gg/api/tenants/4d24ae45-b5e6-4709-96c6-bfa904b8c3fd/servers" | head -c 3000
+          echo
+          echo "== install test =="
+          curl -fsSL -o /tmp/altr https://altare.gg/downloads/altr/0.8.1/altr-linux-amd64 && chmod +x /tmp/altr && /tmp/altr --version || echo "download failed"
