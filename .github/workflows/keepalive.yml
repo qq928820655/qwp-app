@@ -88,6 +88,22 @@ jobs:
             fi
           fi
 
+      - name: PushPlus 通知（${{ matrix.name }}）
+        if: failure()
+        env:
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+          SERVER_NAME: ${{ matrix.name }}
+        run: |
+          if [ -z "$PUSHPLUS_TOKEN" ]; then
+            echo "::warning::缺少 secret PUSHPLUS_TOKEN，跳过通知"
+            exit 0
+          fi
+          content="Altare 沙箱 $SERVER_NAME 保活失败：这台沙箱可能已被关机。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          echo "通知内容: $content"
+          jq -n --arg token "$PUSHPLUS_TOKEN" --arg title "Altare 沙箱 $SERVER_NAME 保活失败" --arg content "$content" \
+            '{token:$token,title:$title,content:$content,template:"txt"}' \
+            | curl -s -X POST -H "Content-Type: application/json" -d @- https://www.pushplus.plus/send | head -c 300
+
   heartbeat:
     needs: probe
     if: always()
@@ -110,21 +126,3 @@ jobs:
             git pull --rebase --autostash origin main && git push && break || sleep 5
           done
 
-  notify:
-    needs: probe
-    if: failure()
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: PushPlus 通知
-        env:
-          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
-        run: |
-          if [ -z "$PUSHPLUS_TOKEN" ]; then
-            echo "::warning::缺少 secret PUSHPLUS_TOKEN，跳过通知"
-            exit 0
-          fi
-          content="Altare 保活失败：某台沙箱可能已被关机（changzhangp / pengcw）。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          jq -n --arg token "$PUSHPLUS_TOKEN" --arg title "Altare 沙箱保活失败" --arg content "$content" \
-            '{token:$token,title:$title,content:$content,template:"txt"}' \
-            | curl -s -X POST -H "Content-Type: application/json" -d @- https://www.pushplus.plus/send | head -c 300
