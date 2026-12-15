@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: "7 * * * *"
   workflow_dispatch:
+    inputs:
+      simulate_failure:
+        description: "测试用：强制探针失败，验证红灯与 PushPlus 通知"
+        required: false
+        default: "false"
 
 permissions:
   contents: write
@@ -36,6 +41,10 @@ jobs:
           HOST: ${{ matrix.host }}
           PORT: ${{ matrix.port }}
         run: |
+          if [ "${{ inputs.simulate_failure }}" = "true" ]; then
+            echo "::error::simulate failure"
+            exit 1
+          fi
           UA='Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
           if [ -n "$SUB_URL" ]; then
             code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -A "$UA" "$SUB_URL" || true)
