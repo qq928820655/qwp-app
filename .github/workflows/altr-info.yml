@@ -8,21 +8,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - name: Fetch altr
-        run: |
-          curl -fsSL -o /tmp/altr https://altare.gg/downloads/altr/0.8.1/altr-linux-amd64
-          chmod +x /tmp/altr
-          /tmp/altr --version || true
-      - name: Inspect servers
+      - name: Probe Altare from runner
         env:
           T1: ${{ secrets.ALTARE_TOKEN_CHANGZHANGP }}
           T2: ${{ secrets.ALTARE_TOKEN_PENGCW }}
         run: |
-          echo "== token1 servers =="
-          ALTARE_TOKEN="$T1" /tmp/altr servers || true
-          echo "== token1 info changzhangp =="
-          ALTARE_TOKEN="$T1" /tmp/altr server info changzhangp || true
-          echo "== token2 servers =="
-          ALTARE_TOKEN="$T2" /tmp/altr servers || true
-          echo "== token2 info pengcw =="
-          ALTARE_TOKEN="$T2" /tmp/altr server info pengcw || true
+          echo "== install.sh =="
+          curl -s -o /dev/null -w "%{http_code}\n" https://altare.gg/install.sh || true
+          for pair in "T1:$T1" "T2:$T2"; do
+            name=${pair%%:*}; tok=${pair#*:}
+            echo "== $name self =="
+            curl -s -w "\nHTTP %{http_code}\n" -H "Authorization: Bearer $tok" https://console.altare.gg/api/api-tokens/self | head -c 500
+            echo
+            echo "== $name servers =="
+            curl -s -w "\nHTTP %{http_code}\n" -H "Authorization: Bearer $tok" https://console.altare.gg/api/tenants/none/servers | head -c 200
+            echo
+          done
