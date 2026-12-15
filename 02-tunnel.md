@@ -120,6 +120,23 @@ POST /accounts/<id>/access/identity_providers
 {"name":"One-time PIN","type":"onetimepin","config":{}}
 ```
 
+## GitHub Actions 保活
+
+平台有 Pause when idle 时，可以用一个定时 workflow 当外部看门狗：
+
+- 每 5 分钟 curl 一次订阅：有流量就不容易触发空闲暂停
+- 返回非 200 时用 `altr server start <名字>` 唤醒（需要仓库 secret `ALTARE_TOKEN`，
+  变量 `ALTR_SERVER`，可选 secret `SUB_URL`）
+
+workflow 在 `.github/workflows/keepalive.yml`。
+
+注意：
+
+- GitHub schedule 最小间隔 5 分钟，实际可能延迟几分钟
+- 公开仓库 60 天没有提交活动会被自动停用 schedule
+- 私有仓库按分钟计费，每次约 10 秒，一个月约 1440 分钟，接近免费额度
+- 更根本的做法还是关掉控制台的 Pause when idle
+
 ## 隧道自愈：两道保险
 
 机器重启后服务不会自己起来，表现为订阅返回 **530 / error code 1033**。

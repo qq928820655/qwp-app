@@ -1,0 +1,47 @@
+name: altare-keepalive
+
+# 每 5 分钟探一次订阅：有流量就不容易触发 Altare 的 Pause when idle；
+# 真被暂停了就用 altr CLI 唤醒。
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: altare-keepalive
+  cancel-in-progress: false
+
+jobs:
+  keepalive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Probe subscription
+        id: probe
+        env:
+          SUB_URL: ${{ secrets.SUB_URL }}
+        run: |
+          url="${SUB_URL:-https://pgsub.changzhangp.ccwu.cc/pg.yaml}"
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$url" || true)
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "订阅状态: $code"
+
+      - name: Wake sandbox
+        if: steps.probe.outputs.code != '200'
+        env:
+          ALTARE_TOKEN: ${{ secrets.ALTARE_TOKEN }}
+          ALTR_SERVER: ${{ vars.ALTR_SERVER }}
+          SUB_URL: ${{ secrets.SUB_URL }}
+        run: |
+          if [ -z "$ALTARE_TOKEN" ] || [ -z "$ALTR_SERVER" ]; then
+            echo "::warning::缺少 ALTARE_TOKEN 或 ALTR_SERVER，无法自动唤醒"
+            exit 0
+          fi
+          curl -fsSL -o /tmp/altr https://altare.gg/downloads/altr/0.8.1/altr-linux-amd64
+          chmod +x /tmp/altr
+          /tmp/altr server start "$ALTR_SERVER" || true
+          sleep 30
+          url="${SUB_URL:-https://pgsub.changzhangp.ccwu.cc/pg.yaml}"
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$url" || true)
+          echo "唤醒后订阅: $code"
+          [ "$code" = "200" ] || exit 1
