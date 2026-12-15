@@ -21,13 +21,17 @@ jobs:
         env:
           SUB_URL: ${{ secrets.SUB_URL }}
         run: |
-          url="${SUB_URL:-https://pgsub.changzhangp.ccwu.cc/pg.yaml}"
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$url" || true)
+          if [ -z "$SUB_URL" ]; then
+            echo "::warning::缺少 secret SUB_URL，跳过检查"
+            echo "code=skip" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$SUB_URL" || true)
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "订阅状态: $code"
 
       - name: Wake sandbox
-        if: steps.probe.outputs.code != '200'
+        if: steps.probe.outputs.code != '200' && steps.probe.outputs.code != 'skip'
         env:
           ALTARE_TOKEN: ${{ secrets.ALTARE_TOKEN }}
           ALTR_SERVER: ${{ vars.ALTR_SERVER }}
@@ -41,7 +45,6 @@ jobs:
           chmod +x /tmp/altr
           /tmp/altr server start "$ALTR_SERVER" || true
           sleep 30
-          url="${SUB_URL:-https://pgsub.changzhangp.ccwu.cc/pg.yaml}"
-          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$url" || true)
+          code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$SUB_URL" || true)
           echo "唤醒后订阅: $code"
           [ "$code" = "200" ] || exit 1
