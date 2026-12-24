@@ -129,6 +129,34 @@ jobs:
             sleep 5
           done
 
+      - name: Start PG after wake
+        if: matrix.name == 'changzhangp' && steps.probe.outputs.healthy != 'true'
+        env:
+          SSH_HOST: us-dal02.altare.global
+          SSH_PORT: "25153"
+          SSH_USER: root
+          SSH_PASS: ${{ secrets.SSH_PASS_CHANGZHANGP }}
+          START_CMD: bash /opt/pg/start-all.sh
+        run: |
+          if [ -z "$SSH_PASS" ]; then
+            echo "::warning::缺少 secret SSH_PASS_CHANGZHANGP，跳过 SSH 启动 PG"
+            exit 0
+          fi
+          if ! command -v sshpass >/dev/null 2>&1; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq sshpass
+          fi
+          for i in $(seq 1 12); do
+            if sshpass -p "$SSH_PASS" ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+                -o ConnectTimeout=10 -p "$SSH_PORT" "$SSH_USER@$SSH_HOST" "$START_CMD"; then
+              echo "SSH 启动 PG 成功 (第 $i 次)"
+              exit 0
+            fi
+            echo "SSH 启动 PG 第 $i 次失败，等待重试"
+            sleep 10
+          done
+          echo "::error::SSH 启动 PG 失败"
+          exit 1
+
       - name: Verify recovered
         if: steps.probe.outputs.healthy != 'true'
         env:
