@@ -30,44 +30,10 @@ jobs:
           - name: changzhangp
             host: us-dal02.altare.global
             port: "25153"
-            startup: "bash /opt/pg/start-all.sh"
           - name: pengcw
             host: sg-sgp07.altare.global
             port: "30146"
-            startup: ""
     steps:
-      - name: Ensure sandbox startup command
-        if: matrix.name == 'changzhangp'
-        env:
-          TOKEN: ${{ secrets.ALTARE_TOKEN_CHANGZHANGP }}
-          NAME: ${{ matrix.name }}
-          STARTUP: ${{ matrix.startup }}
-        run: |
-          set -u
-          if [ -z "$TOKEN" ] || [ -z "$STARTUP" ]; then
-            echo "skip: missing token or startup command"
-            exit 0
-          fi
-          API=https://console.altare.gg/api
-          AUTH="Authorization: Bearer $TOKEN"
-          team=$(curl -fsS --max-time 20 -H "$AUTH" "$API/api-tokens/self" | jq -r '.team.id // empty')
-          if [ -z "$team" ]; then
-            echo "::warning::无法读取 Altare team id，跳过 startup 设置"
-            exit 0
-          fi
-          sid=$(curl -fsS --max-time 20 -H "$AUTH" "$API/tenants/$team/servers"             | jq -r --arg n "$NAME" '.items[] | select(.name == $n) | .id' | head -1)
-          if [ -z "$sid" ]; then
-            echo "::warning::未找到 Altare 服务器 $NAME"
-            exit 0
-          fi
-          echo "ensure startup for $NAME ($sid): $STARTUP"
-          if curl -fsS --max-time 20 -X PATCH -H "$AUTH" -H 'Content-Type: application/json'               -d "$(jq -nc --arg s "$STARTUP" '{startup:$s}')"               "$API/tenants/$team/servers/$sid/startup" >/tmp/startup.json; then
-            jq -r '.startup // .' /tmp/startup.json | head -c 300
-            echo
-          else
-            echo "::warning::startup PATCH 失败；token 可能缺少 servers:startup 权限，继续尝试唤醒"
-          fi
-
       - name: Probe
         id: probe
         env:
