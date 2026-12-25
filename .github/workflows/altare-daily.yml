@@ -82,3 +82,16 @@ jobs:
           print("::error::Altare 每日签到领取失败 HTTP %s: %s" % (status, str(result)[:300]))
           sys.exit(1)
           PY
+
+      - name: PushPlus 通知
+        if: failure()
+        env:
+          PUSHPLUS_TOKEN: ${{ secrets.PUSHPLUS_TOKEN }}
+        run: |
+          if [ -z "$PUSHPLUS_TOKEN" ]; then
+            echo "::warning::缺少 secret PUSHPLUS_TOKEN，跳过通知"
+            exit 0
+          fi
+          content="Altare 每日签到失败：会话可能已过期，或 rewards 接口异常。请更新 qwp-app 的 ALTARE_SESSION_CHANGZHANGP。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          echo "通知内容: $content"
+          jq -n --arg token "$PUSHPLUS_TOKEN" --arg title "Altare 每日签到失败" --arg content "$content"             '{token:$token,title:$title,content:$content,template:"txt"}'             | curl -s -X POST -H "Content-Type: application/json" -d @- https://www.pushplus.plus/send | head -c 300
