@@ -1,8 +1,10 @@
 name: altare-daily
 
-# 每天检查 Altare 每日签到奖励，可领取时自动领取（幂等：已签到则跳过）。
-# 需要 secret ALTARE_SESSION_CHANGZHANGP（浏览器登录 console.altare.gg 后的
-# Authorization Bearer 会话令牌，不是 alt_... 开头的 API token）。
+# 每天检查两个 Altare 账户的每日签到奖励，可领取时自动领取（幂等：已签到则跳过）。
+# 需要 secrets：
+#   ALTARE_SESSION_CHANGZHANGP / ALTARE_SESSION_PENGCW
+# 值来自浏览器登录 console.altare.gg 后的 Authorization Bearer 会话令牌，
+# 不是 alt_... 开头的 API token。
 on:
   schedule:
     - cron: "23 0,12 * * *"
@@ -18,23 +20,22 @@ jobs:
     steps:
       - name: Claim Altare daily reward
         env:
-          ALTARE_SESSION: ${{ secrets.ALTARE_SESSION_CHANGZHANGP }}
-          ALTARE_TENANT: cfb4f08a-a4b1-4b89-b1e7-459b7ecee568
+          ALTARE_SESSION_CHANGZHANGP: ${{ secrets.ALTARE_SESSION_CHANGZHANGP }}
+          ALTARE_SESSION_PENGCW: ${{ secrets.ALTARE_SESSION_PENGCW }}
         run: |
           python3 - <<'PY'
           import json, os, sys, urllib.error, urllib.request
 
-          sess = (os.environ.get("ALTARE_SESSION") or "").strip()
-          tenant = (os.environ.get("ALTARE_TENANT") or "").strip()
-          if not sess:
-              print("::warning::缺少 ALTARE_SESSION_CHANGZHANGP，跳过每日签到")
-              sys.exit(0)
-
+          accounts = [
+              ("changzhangp", "cfb4f08a-a4b1-4b89-b1e7-459b7ecee568",
+               (os.environ.get("ALTARE_SESSION_CHANGZHANGP") or "").strip()),
+              ("pengcw", "4d24ae45-b5e6-4709-96c6-bfa904b8c3fd",
+               (os.environ.get("ALTARE_SESSION_PENGCW") or "").strip()),
+          ]
           ua = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                 "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
-          base = "https://console.altare.gg/api/tenants/%s/rewards" % tenant
 
-          def call(method, url, body=None):
+          def call(sess, method, url, body=None):
               headers = {
                   "Authorization": "Bearer " + sess,
                   "User-Agent": ua,
@@ -58,29 +59,39 @@ jobs:
                   except Exception:
                       return exc.code, raw[:500]
 
-          try:
-              status, data = call("GET", base)
-          except Exception as exc:
-              print("::warning::Altare rewards 请求异常: %s" % exc)
+          failed = []
+          for name, tenant, sess in accounts:
+              base = "https://console.altare.gg/api/tenants/%s/rewards" % tenant
+              if not sess:
+                  print("::warning::[%s] 缺少会话 secret，跳过每日签到" % name)
+                  failed.append(name + "(缺secret)")
+                  continue
+              try:
+                  status, data = call(sess, "GET", base)
+              except Exception as exc:
+                  print("::error::[%s] Altare rewards 请求异常: %s" % (name, exc))
+                  failed.append(name)
+                  continue
+              if status != 200:
+                  print("::error::[%s] rewards 查询失败 HTTP %s: %s" % (name, status, str(data)[:300]))
+                  failed.append(name)
+                  continue
+              daily = data.get("daily") or {}
+              print("[%s] daily: canClaim=%s streak=%s lastClaim=%s" % (
+                  name, daily.get("canClaim"), daily.get("currentStreak"), daily.get("lastClaimISO")))
+              if not daily.get("canClaim"):
+                  print("[%s] 今天已签到，无需领取" % name)
+                  continue
+              status, result = call(sess, "POST", base + "/claim", {})
+              if status == 200:
+                  print("[%s] 已领取每日签到奖励: %s" % (name, json.dumps(result, ensure_ascii=False)[:500]))
+              else:
+                  print("::error::[%s] 领取失败 HTTP %s: %s" % (name, status, str(result)[:300]))
+                  failed.append(name)
+
+          if failed:
+              print("::error::Altare 每日签到失败账户: %s" % ", ".join(failed))
               sys.exit(1)
-
-          if status != 200:
-              print("::error::Altare rewards 查询失败 HTTP %s: %s" % (status, str(data)[:300]))
-              sys.exit(1)
-
-          daily = data.get("daily") or {}
-          print("daily: canClaim=%s streak=%s lastClaim=%s" % (
-              daily.get("canClaim"), daily.get("currentStreak"), daily.get("lastClaimISO")))
-          if not daily.get("canClaim"):
-              print("今天已签到，无需领取")
-              sys.exit(0)
-
-          status, result = call("POST", base + "/claim", {})
-          if status == 200:
-              print("已领取每日签到奖励: %s" % json.dumps(result, ensure_ascii=False)[:500])
-              sys.exit(0)
-          print("::error::Altare 每日签到领取失败 HTTP %s: %s" % (status, str(result)[:300]))
-          sys.exit(1)
           PY
 
       - name: PushPlus 通知
@@ -92,6 +103,6 @@ jobs:
             echo "::warning::缺少 secret PUSHPLUS_TOKEN，跳过通知"
             exit 0
           fi
-          content="Altare 每日签到失败：会话可能已过期，或 rewards 接口异常。请更新 qwp-app 的 ALTARE_SESSION_CHANGZHANGP。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          content="Altare 每日签到失败：某个账户会话可能已过期，或 rewards 接口异常。请更新 qwp-app 的 ALTARE_SESSION_CHANGZHANGP / ALTARE_SESSION_PENGCW。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           echo "通知内容: $content"
           jq -n --arg token "$PUSHPLUS_TOKEN" --arg title "Altare 每日签到失败" --arg content "$content"             '{token:$token,title:$title,content:$content,template:"txt"}'             | curl -s -X POST -H "Content-Type: application/json" -d @- https://www.pushplus.plus/send | head -c 300
