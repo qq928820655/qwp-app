@@ -1,0 +1,84 @@
+name: altare-daily
+
+# 每天检查 Altare 每日签到奖励，可领取时自动领取（幂等：已签到则跳过）。
+# 需要 secret ALTARE_SESSION_CHANGZHANGP（浏览器登录 console.altare.gg 后的
+# Authorization Bearer 会话令牌，不是 alt_... 开头的 API token）。
+on:
+  schedule:
+    - cron: "23 0,12 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  daily-claim:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Claim Altare daily reward
+        env:
+          ALTARE_SESSION: ${{ secrets.ALTARE_SESSION_CHANGZHANGP }}
+          ALTARE_TENANT: cfb4f08a-a4b1-4b89-b1e7-459b7ecee568
+        run: |
+          python3 - <<'PY'
+          import json, os, sys, urllib.error, urllib.request
+
+          sess = (os.environ.get("ALTARE_SESSION") or "").strip()
+          tenant = (os.environ.get("ALTARE_TENANT") or "").strip()
+          if not sess:
+              print("::warning::缺少 ALTARE_SESSION_CHANGZHANGP，跳过每日签到")
+              sys.exit(0)
+
+          ua = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+          base = "https://console.altare.gg/api/tenants/%s/rewards" % tenant
+
+          def call(method, url, body=None):
+              headers = {
+                  "Authorization": "Bearer " + sess,
+                  "User-Agent": ua,
+                  "Accept": "application/json",
+                  "Origin": "https://console.altare.gg",
+                  "Referer": "https://console.altare.gg/billing/rewards",
+              }
+              data = None
+              if body is not None:
+                  data = json.dumps(body).encode()
+                  headers["Content-Type"] = "application/json"
+              req = urllib.request.Request(url, data=data, headers=headers, method=method)
+              try:
+                  with urllib.request.urlopen(req, timeout=25) as resp:
+                      raw = resp.read().decode("utf-8", "replace")
+                      return resp.status, (json.loads(raw) if raw else {})
+              except urllib.error.HTTPError as exc:
+                  raw = exc.read().decode("utf-8", "replace")
+                  try:
+                      return exc.code, (json.loads(raw) if raw else {})
+                  except Exception:
+                      return exc.code, raw[:500]
+
+          try:
+              status, data = call("GET", base)
+          except Exception as exc:
+              print("::warning::Altare rewards 请求异常: %s" % exc)
+              sys.exit(1)
+
+          if status != 200:
+              print("::error::Altare rewards 查询失败 HTTP %s: %s" % (status, str(data)[:300]))
+              sys.exit(1)
+
+          daily = data.get("daily") or {}
+          print("daily: canClaim=%s streak=%s lastClaim=%s" % (
+              daily.get("canClaim"), daily.get("currentStreak"), daily.get("lastClaimISO")))
+          if not daily.get("canClaim"):
+              print("今天已签到，无需领取")
+              sys.exit(0)
+
+          status, result = call("POST", base + "/claim", {})
+          if status == 200:
+              print("已领取每日签到奖励: %s" % json.dumps(result, ensure_ascii=False)[:500])
+              sys.exit(0)
+          print("::error::Altare 每日签到领取失败 HTTP %s: %s" % (status, str(result)[:300]))
+          sys.exit(1)
+          PY
