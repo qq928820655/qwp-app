@@ -24,7 +24,7 @@ jobs:
           ALTARE_SESSION_PENGCW: ${{ secrets.ALTARE_SESSION_PENGCW }}
         run: |
           python3 - <<'PY'
-          import json, os, sys, urllib.error, urllib.request
+          import json, os, sys, time, urllib.error, urllib.request
 
           accounts = [
               ("changzhangp", "cfb4f08a-a4b1-4b89-b1e7-459b7ecee568",
@@ -47,17 +47,36 @@ jobs:
               if body is not None:
                   data = json.dumps(body).encode()
                   headers["Content-Type"] = "application/json"
-              req = urllib.request.Request(url, data=data, headers=headers, method=method)
-              try:
-                  with urllib.request.urlopen(req, timeout=25) as resp:
-                      raw = resp.read().decode("utf-8", "replace")
-                      return resp.status, (json.loads(raw) if raw else {})
-              except urllib.error.HTTPError as exc:
-                  raw = exc.read().decode("utf-8", "replace")
+              last_exc = None
+              for attempt in range(4):
+                  req = urllib.request.Request(url, data=data, headers=headers, method=method)
                   try:
-                      return exc.code, (json.loads(raw) if raw else {})
-                  except Exception:
-                      return exc.code, raw[:500]
+                      with urllib.request.urlopen(req, timeout=25) as resp:
+                          raw = resp.read().decode("utf-8", "replace")
+                          return resp.status, (json.loads(raw) if raw else {})
+                  except urllib.error.HTTPError as exc:
+                      raw = exc.read().decode("utf-8", "replace")
+                      try:
+                          payload = json.loads(raw) if raw else {}
+                      except Exception:
+                          payload = raw[:500]
+                      if exc.code in (429, 500, 502, 503, 504) and attempt < 3:
+                          wait = 5 * (attempt + 1)
+                          print("::warning::Altare HTTP %s，%s 秒后重试（第 %s/3 次）: %s" % (
+                              exc.code, wait, attempt + 1, str(payload)[:200]))
+                          time.sleep(wait)
+                          continue
+                      return exc.code, payload
+                  except Exception as exc:
+                      last_exc = exc
+                      if attempt < 3:
+                          wait = 5 * (attempt + 1)
+                          print("::warning::Altare 请求异常，%s 秒后重试（第 %s/3 次）: %s" % (
+                              wait, attempt + 1, exc))
+                          time.sleep(wait)
+                          continue
+                      raise
+              raise last_exc
 
           failed = []
           for name, tenant, sess in accounts:
@@ -103,6 +122,6 @@ jobs:
             echo "::warning::缺少 secret PUSHPLUS_TOKEN，跳过通知"
             exit 0
           fi
-          content="Altare 每日签到失败：某个账户会话可能已过期，或 rewards 接口异常。请更新 qwp-app 的 ALTARE_SESSION_CHANGZHANGP / ALTARE_SESSION_PENGCW。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          content="Altare 每日签到失败：可能是 Altare 限流/高负载（如 429 TRAFFIC_BUSY）或接口异常，不一定是会话过期；已自动重试 3 次仍失败。请查看运行记录确认原因，必要时更新 qwp-app 的 ALTARE_SESSION_CHANGZHANGP / ALTARE_SESSION_PENGCW。运行记录：$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           echo "通知内容: $content"
           jq -n --arg token "$PUSHPLUS_TOKEN" --arg title "Altare 每日签到失败" --arg content "$content"             '{token:$token,title:$title,content:$content,template:"txt"}'             | curl -s -X POST -H "Content-Type: application/json" -d @- https://www.pushplus.plus/send | head -c 300
